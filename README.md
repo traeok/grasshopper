@@ -9,6 +9,10 @@
   Small lessons. Better habits. Your next leap.
 </p>
 
+<p align="center">
+  <img src="assets/demo.gif" alt="Grasshopper CLI demo showing ghop stats, ghop analyze --local, ghop show with verified evidence, ghop accept --mode auto, and live alias nudges" width="760">
+</p>
+
 Grasshopper (`ghop`) turns patterns in your Bash, Zsh, PowerShell, or Atuin history into grounded, actionable recommendations — aliases, shorter workflows, safer habits, verified open-source tools, and shell shortcuts.
 
 - **Works offline out of the box.** Inspect habits with `ghop stats` and generate deterministic lessons via `ghop analyze --local` with zero egress.
@@ -129,4 +133,5 @@ bun run typecheck
 bun test
 bun run build          # compile standalone binary to dist/ghop
 bun run art:generate   # regenerate assets/grasshopper.png after editing the SVG
+bun run demo:generate  # re-record assets/demo.gif from live ghop output
 ```

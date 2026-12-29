@@ -16,7 +16,8 @@
     "typecheck": "tsc --noEmit",
     "build": "bun build --compile src/cli.ts --outfile dist/ghop",
     "ghop": "bun src/cli.ts",
-    "art:generate": "bun scripts/render-logo.ts"
+    "art:generate": "bun scripts/render-logo.ts",
+    "demo:generate": "bun scripts/render-demo.ts"
   },
   "dependencies": {
     "@clack/prompts": "^1.8.1",
