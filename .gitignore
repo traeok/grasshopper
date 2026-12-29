@@ -1,3 +1,5 @@
 node_modules/
+dist/
 .ghop-dev/
 *.log
+*.bun-build

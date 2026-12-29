@@ -1,5 +1,6 @@
 import { spinner } from "@clack/prompts";
 import { z } from "zod";
+import { isInstallVerified, toolIdentifierForManager } from "../apply/installers.ts";
 import { loadConfig } from "../core/config.ts";
 import { ensureConsent } from "../core/consent.ts";
 import { localDate } from "../core/dates.ts";
@@ -20,13 +21,15 @@ import { buildProfile } from "../profile/build.ts";
 import { evidenceVocabulary, stableRef } from "../profile/evidence.ts";
 import type { AnalysisStats, Profile } from "../profile/types.ts";
 import { assertOutboundSafe, redactOutboundText, validateProfile } from "../privacy/egress.ts";
+import { GENERIC_PLACEHOLDER_RE, numberedPlaceholderRe } from "../privacy/placeholders.ts";
 import { harvestSensitiveLiterals } from "../privacy/literals.ts";
 import type { PseudonymMap } from "../privacy/pseudonyms.ts";
+import { generateLocalRecommendations } from "../recs/local-rules.ts";
 import { insertRecs, listRecs, topicExists, type RecommendationInput, type StoredRecommendation } from "../recs/store.ts";
 import { canonicalTool, topicKey } from "../recs/topic.ts";
 import { verifyTool } from "../recs/verify-tool.ts";
 import { PHRASES } from "../ui/art.ts";
-import { OmpGateway, type ChatMessage, type CompletionResult } from "./gateway.ts";
+import { createGateway, type ChatMessage, type CompletionResult } from "./gateway.ts";
 import { ANALYZE_SYSTEM_PROMPT, REPAIR_PROMPT } from "./prompts.ts";
 import { actionKey, LlmRecommendation, type Action } from "./schema.ts";
 
@@ -55,9 +58,7 @@ export async function prepareAnalysis({ source, slots }: { source: HistorySource
   return { messages, profile: built.profile, pseudonyms: built.pseudonyms, stats: built.stats, freshCount: fresh.length, ledgerNext: built.ledgerNext, watermarkNext: next };
 }
 
-const PLACEHOLDER_TYPES = "path|url|host|cmd|alias|fn|arg|ref|pkg|script|var|str|num|val|glob|flag|subshell|heredoc";
-const NUMBERED_PLACEHOLDER = new RegExp(`<(${PLACEHOLDER_TYPES})#\\d+>`, "g");
-const genericPlaceholder = new RegExp(`<(${PLACEHOLDER_TYPES})>`);
+const NUMBERED_PLACEHOLDER = numberedPlaceholderRe();
 
 /** Shared by analysis and chat proposals; only fully resolved, verified actions survive. */
 export function sanitizeAction(
@@ -69,12 +70,11 @@ export function sanitizeAction(
   if (!action) return null;
   const text = JSON.stringify(action);
   if ([...text.matchAll(NUMBERED_PLACEHOLDER)].some(([placeholder]) => !Object.hasOwn(pseudonyms, placeholder))) return null;
-  if (genericPlaceholder.test(text)) return null;
+  if (GENERIC_PLACEHOLDER_RE.test(text)) return null;
   if (action.type === "install") {
     if (!packageManagers.includes(action.manager) || !tool) return null;
-    const identifier = action.manager === "winget" ? tool.wingetId : action.manager === "npm" ? tool.npmPackage : tool.brewFormula;
-    if (action.id !== identifier || tool.verification.checks[action.manager] !== "verified") return null;
-    if (action.manager === "brew" && tool.verification.checks.github !== "verified") return null;
+    if (action.id !== toolIdentifierForManager(tool, action.manager)) return null;
+    if (!isInstallVerified(action.manager, tool.verification.checks)) return null;
   }
   return action;
 }
@@ -89,6 +89,7 @@ const ResponseSchema = z.object({ recommendations: z.array(z.unknown()) });
 interface AnalysisOptions {
   source: HistorySource;
   dryRun?: boolean;
+  local?: boolean;
   interactive?: boolean;
   yes?: boolean;
   background?: boolean;
@@ -139,27 +140,28 @@ async function postprocess(
   const salt = getMeta("installSalt");
   const topics = new Set<string>();
   const items: RecommendationInput[] = [];
-  let invalid = 0;
+  const drops = { invalidSchema: 0, slotLimit: 0, missingToolId: 0, ungrounded: 0, duplicateTopic: 0, toolRejected: 0 };
   for (const value of values) {
     const parsed = LlmRecommendation.safeParse(value);
-    if (!parsed.success) { invalid++; continue; }
-    if (items.length >= slots) continue;
+    if (!parsed.success) { drops.invalidSchema++; continue; }
+    if (items.length >= slots) { drops.slotLimit++; continue; }
     const item = parsed.data;
-    if (item.category === "tool" && !canonicalTool(item.tool)) continue;
+    if (item.category === "tool" && !canonicalTool(item.tool)) { drops.missingToolId++; continue; }
     const replaceUnknown = (text: string) => text.replace(NUMBERED_PLACEHOLDER, (placeholder: string, type: string) =>
       Object.hasOwn(prepared.pseudonyms, placeholder) ? placeholder : `<${type}>`);
     const evidence = item.evidence.map(replaceUnknown).filter(ref => vocabulary.has(ref));
+    if (evidence.length === 0) { drops.ungrounded++; continue; }
     const normalized = {
       ...item, title: replaceUnknown(item.title), summary: replaceUnknown(item.summary),
       rationale: replaceUnknown(item.rationale), steps: item.steps.map(replaceUnknown), evidence,
       action: sanitizeAction(item.action, prepared.pseudonyms, prepared.profile.environment.packageManagers) ?? undefined,
     };
     const topic = topicKey(normalized, prepared.pseudonyms, salt, vocabulary);
-    if (topics.has(topic) || topicExists(topic)) continue;
+    if (topics.has(topic) || topicExists(topic)) { drops.duplicateTopic++; continue; }
     let tool: StoredRecommendation["tool"] = null;
     if (item.tool) {
       tool = await verify({ ...item.tool, name: replaceUnknown(item.tool.name) });
-      if (!tool) continue;
+      if (!tool) { drops.toolRejected++; continue; }
     }
     const action = sanitizeAction(item.action, prepared.pseudonyms, prepared.profile.environment.packageManagers, tool);
     topics.add(topic);
@@ -170,7 +172,8 @@ async function postprocess(
       status: "new", seenAt: null, acceptMode: null, discardReason: null, shell: source.shell, applied: null,
     });
   }
-  if (invalid > 0) log.warn(`invalid-items:${invalid}`);
+  if (drops.invalidSchema > 0) log.warn(`invalid-items:${drops.invalidSchema}`);
+  log.info("analysis-postprocess", { received: values.length, accepted: items.length, ...drops });
   return items;
 }
 
@@ -180,7 +183,7 @@ export async function runAnalysis(options: AnalysisOptions, deps: AnalysisDeps =
 }
 
 async function executeAnalysis(options: AnalysisOptions, deps: AnalysisDeps): Promise<AnalysisResult> {
-  const { source, dryRun = false, interactive = false, yes = false, background = false } = options;
+  const { source, dryRun = false, local = false, interactive = false, yes = false, background = false } = options;
   let release: (() => void) | undefined;
   let prepared: PreparedAnalysis | undefined;
   let completion: CompletionResult | undefined;
@@ -211,6 +214,19 @@ async function executeAnalysis(options: AnalysisOptions, deps: AnalysisDeps): Pr
       return { added: [] };
     }
     prepared = await prepareAnalysis({ source, slots }, deps);
+    if (local) {
+      const values = generateLocalRecommendations(prepared.profile, prepared.pseudonyms, source.shell);
+      const items = await postprocess(values, prepared, source, id, at, slots, deps.verifyTool ?? verifyTool);
+      if (dryRun) return { messages: [], stats: prepared.stats };
+      const added = tx(() => {
+        insertAnalysis(id, at, source, prepared, [], { content: "", model: "local-rules", finishReason: "stop", usage: null }, null);
+        const rows = insertRecs(items);
+        pruneAnalyses();
+        return rows;
+      });
+      committed = true;
+      return { added };
+    }
     if (background && !dryRun && prepared.freshCount < config.analysis.minNewEntries) {
       log.info("not-enough-history");
       return { added: [] };
@@ -220,9 +236,7 @@ async function executeAnalysis(options: AnalysisOptions, deps: AnalysisDeps): Pr
     assertOutboundSafe(prepared.messages, { literals });
     if (dryRun) return { messages: prepared.messages, stats: prepared.stats };
     await ensureConsent({ interactive: interactive && !background, yes, stats: prepared.stats });
-    const gateway = new OmpGateway({
-      command: config.llm.command, model: config.llm.model, timeoutMs: config.llm.timeoutSec * 1000, literals,
-    });
+    const gateway = createGateway(config, literals);
     const indicator = !background && interactive ? spinner() : undefined;
     let values: unknown[];
     indicator?.start(PHRASES.analyzing);

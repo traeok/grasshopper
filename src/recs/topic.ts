@@ -7,6 +7,9 @@ export function canonicalTool(tool: ToolRef | null | undefined): string | null {
   if (tool?.npmPackage) return `npm:${tool.npmPackage}`;
   if (tool?.wingetId) return `winget:${tool.wingetId.toLowerCase()}`;
   if (tool?.brewFormula) return `brew:${tool.brewFormula}`;
+  if (tool?.cargoCrate) return `cargo:${tool.cargoCrate.toLowerCase()}`;
+  if (tool?.pypiPackage) return `pypi:${tool.pypiPackage.toLowerCase()}`;
+  if (tool?.scoopApp) return `scoop:${tool.scoopApp.toLowerCase()}`;
   return null;
 }
 

@@ -16,6 +16,7 @@ import type { Action, LlmRecommendation, ToolRef } from "../../src/llm/schema.ts
 import type { Profile } from "../../src/profile/types.ts";
 import { listRecs, updateRec, type StoredRecommendation } from "../../src/recs/store.ts";
 import { withTempHome } from "../helpers/env.ts";
+import { leakCorpusText } from "../helpers/leak-corpus.ts";
 
 const which = (name: string) => ["npm", "winget"].includes(name) ? `/fixture/${name}` : null;
 const verify = async (tool: ToolRef): Promise<StoredRecommendation["tool"]> => ({
@@ -35,7 +36,8 @@ const canned = [
   recommendation({ key: "install-public-tool", category: "tool", title: "Try a public CLI tool", tool: { name: "npm-check-updates", npmPackage: "npm-check-updates" },
     action: { type: "install", manager: "npm", id: "npm-check-updates", initLines: [] } }),
   recommendation({ key: "visit-frequent-path", category: "workflow", title: "Return to <path#99>", summary: "Keep <path#99> nearby.",
-    evidence: ["not:valid"], action: { type: "alias", name: "proj", command: "cd <path#99>" } }),
+    evidence: ["signal:historyGrep", "not:valid"], action: { type: "alias", name: "proj", command: "cd <path#99>" } }),
+  recommendation({ key: "ungrounded-hallucination", category: "tip", title: "Ungrounded tip", evidence: ["not:valid"] }),
   { key: "invalid", category: "not-a-category", title: "Invalid item" },
 ];
 interface Fixture {
@@ -53,7 +55,7 @@ async function fixture(fn: (fixture: Fixture) => Promise<void>): Promise<void> {
       mkdirSync(dirname(target), { recursive: true });
       copyFileSync(new URL(`../fixtures/shell/bash.${kind}`, import.meta.url), target);
     }
-    const text = ["leak-corpus.txt", "realistic-bash.txt"].map(name => readFileSync(new URL(`../fixtures/history/${name}`, import.meta.url), "utf8")).join("\n");
+    const text = `${leakCorpusText()}\n${readFileSync(new URL("../fixtures/history/realistic-bash.txt", import.meta.url), "utf8")}`;
     const file = join(home, "fixture-history.txt");
     writeFileSync(file, text);
     const source: HistorySource = { shell: "bash", file };
@@ -91,17 +93,19 @@ function requestProfile(messages: ChatMessage[]): Profile {
   return JSON.parse(user.content.slice(user.content.indexOf("Profile (JSON):\n") + "Profile (JSON):\n".length)) as Profile;
 }
 
-test("analysis stores three valid canned items, scrubs unknown placeholders, guards bodies, and deduplicates", async () => {
+test("analysis stores three valid canned items, scrubs unknown placeholders, drops ungrounded items, guards bodies, and deduplicates", async () => {
   await fixture(async f => {
     const added = await f.run();
     expect(added).toHaveLength(3);
-    expect(added.find(item => item.category === "workflow")).toMatchObject({ title: "Return to <path>", summary: "Keep <path> nearby.", action: null, evidence: [] });
+    expect(added.find(item => item.category === "workflow")).toMatchObject({ title: "Return to <path>", summary: "Keep <path> nearby.", action: null, evidence: ["signal:historyGrep"] });
     expect(added.find(item => item.category === "alias")?.action).toEqual({ type: "alias", name: "gs", command: "git status" });
     expect(added.find(item => item.category === "tool")?.tool?.verification.status).toBe("verified");
     expect(added.find(item => item.category === "tool")?.action).toEqual({ type: "install", manager: "npm", id: "npm-check-updates", initLines: [] });
     const bodies = readFileSync(f.log, "utf8").toLowerCase();
     for (const canary of readFileSync(new URL("../fixtures/history/canaries.txt", import.meta.url), "utf8").trim().split(/\r?\n/)) expect(bodies).not.toContain(canary.toLowerCase());
-    expect(readFileSync(logFile(), "utf8")).toContain("invalid-items:1");
+    const logs = readFileSync(logFile(), "utf8");
+    expect(logs).toContain("invalid-items:1");
+    expect(logs).toContain('"ungrounded":1');
     expect(getWatermark(`bash:${f.source.file}`)).toBeDefined();
     expect(Object.keys(loadLedger().days)).toHaveLength(1);
     expect(getMeta("lastAnalysisId")).toMatch(/^\d{8}-\d{6}-[a-f0-9]{4}$/);
@@ -220,7 +224,13 @@ test("a full open backlog never sends another request", async () => {
     const config = loadConfig();
     config.analysis.maxRecommendations = 15;
     saveConfig(config);
-    f.respond(Array.from({ length: 15 }, (_, i) => recommendation({ key: `unique-${i}`, evidence: [] })));
+    const refs = [
+      "signal:historyGrep", "signal:cdUp", "signal:cdUpChains", "signal:uselessCat",
+      "signal:grepRecursive", "signal:findByName", "signal:gitStatus", "signal:gitAddAll",
+      "redFlag:force-push", "redFlag:curl-pipe-shell", "redFlag:inline-secret",
+      "redFlag:history-truncated", "template:git status", "template:npm test", "typo:gti",
+    ];
+    f.respond(refs.map((ref, i) => recommendation({ key: `unique-${i}`, evidence: [ref] })));
     expect(await f.run()).toHaveLength(15);
     await expect(f.run()).rejects.toThrow("You have 15 open recommendations; review some first (ghop).");
     expect(await f.run(true)).toHaveLength(0);
@@ -274,10 +284,11 @@ test("length retry halves slots once before parsing and repair never sends model
   });
 });
 
-test("postprocessing removes generic actions, unsupported installs, rejected tools, and identifier-free tools", async () => {
+test("postprocessing removes generic actions, ungrounded items, unsupported installs, rejected tools, and identifier-free tools", async () => {
   await fixture(async f => {
     f.respond([
-      recommendation({ key: "generic-action", evidence: [], action: { type: "alias", name: "proj", command: "cd <path>" } }),
+      recommendation({ key: "generic-action", evidence: ["signal:uselessCat"], action: { type: "alias", name: "proj", command: "cd <path>" } }),
+      recommendation({ key: "no-evidence", evidence: [] }),
       recommendation({ key: "brew-unavailable", category: "tool", tool: { name: "ripgrep", githubRepo: "BurntSushi/ripgrep", brewFormula: "ripgrep" }, action: { type: "install", manager: "brew", id: "ripgrep", initLines: [] } }),
       recommendation({ key: "mismatched-id", category: "tool", tool: { name: "npm tool", npmPackage: "some-public-package" }, action: { type: "install", manager: "npm", id: "different-package", initLines: [] } }),
       recommendation({ key: "missing-id", category: "tool", tool: { name: "no identifiers" } }),

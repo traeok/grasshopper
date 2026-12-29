@@ -15,6 +15,9 @@ describe("permanent recommendation topics", () => {
     expect(canonicalTool({ name: "tool", npmPackage: "@scope/pkg", wingetId: "Owner.Tool" })).toBe("npm:@scope/pkg");
     expect(canonicalTool({ name: "tool", wingetId: "Owner.Tool", brewFormula: "tool" })).toBe("winget:owner.tool");
     expect(canonicalTool({ name: "tool", brewFormula: "tool@2" })).toBe("brew:tool@2");
+    expect(canonicalTool({ name: "tool", cargoCrate: "RipGrep" })).toBe("cargo:ripgrep");
+    expect(canonicalTool({ name: "tool", pypiPackage: "Ruff" })).toBe("pypi:ruff");
+    expect(canonicalTool({ name: "tool", scoopApp: "ripgrep" })).toBe("scoop:ripgrep");
     expect(canonicalTool({ name: "tool" })).toBeNull();
     expect(canonicalTool(null)).toBeNull();
   });

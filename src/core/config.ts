@@ -5,8 +5,21 @@ import { readJson, writeTextAtomic } from "./fsx.ts";
 
 const positive = z.number().int().positive();
 const dropPattern = z.string().refine(p => { try { new RegExp(p, "i"); return true; } catch { return false; } }, "Must be a valid regular expression");
+const httpUrl = z.string().url().refine(value => {
+  try { const url = new URL(value); return (url.protocol === "http:" || url.protocol === "https:") && !url.username && !url.password; }
+  catch { return false; }
+}, "Must be an http(s) URL without embedded credentials");
+const envVarName = z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/, "Must be an environment variable name");
 export const ConfigSchema = z.object({
-  llm: z.object({ command: z.array(z.string().min(1)).min(1).default(["omp"]), model: z.string().min(1).default("@smol"), timeoutSec: positive.default(180), maxTokensAnalysis: positive.default(8000), maxTokensChat: positive.default(2000) }).strict().prefault({}),
+  llm: z.object({
+    command: z.array(z.string().min(1)).min(1).default(["omp"]),
+    baseUrl: httpUrl.nullable().default(null),
+    apiKeyEnv: envVarName.nullable().default(null),
+    model: z.string().min(1).default("@smol"),
+    timeoutSec: positive.default(180),
+    maxTokensAnalysis: positive.default(8000),
+    maxTokensChat: positive.default(2000),
+  }).strict().prefault({}),
   analysis: z.object({ auto: z.boolean().default(true), maxRecommendations: positive.max(15).default(8), minIntervalHours: z.number().nonnegative().default(20), minNewEntries: positive.default(50), maxEntries: positive.default(20000) }).strict().prefault({}),
   daily: z.object({ enabled: z.boolean().default(true), maxItems: positive.default(5) }).strict().prefault({}),
   automation: z.object({ enabled: z.boolean().default(true), defaultMode: z.enum(["self", "guided", "auto"]).default("self") }).strict().prefault({}),

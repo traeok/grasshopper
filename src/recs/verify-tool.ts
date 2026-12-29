@@ -1,9 +1,10 @@
+import type { VerificationCheckName } from "../apply/installers.ts";
 import { ToolRef } from "../llm/schema.ts";
 import type { StoredRecommendation } from "./store.ts";
 
 export type VerifiedTool = NonNullable<StoredRecommendation["tool"]>;
 type CheckStatus = "verified" | "rejected" | "unknown";
-type CheckName = "github" | "npm" | "winget" | "brew";
+type CheckName = VerificationCheckName;
 interface CheckResult { name: CheckName; status: CheckStatus; license?: string | null }
 
 export interface VerificationSpawnOptions {
@@ -108,6 +109,50 @@ export async function verifyTool(tool: ToolRef, deps: VerifyToolDeps = {}): Prom
     })());
   }
 
+  if (parsed.cargoCrate !== undefined) {
+    const crate = parsed.cargoCrate;
+    pending.push((async (): Promise<CheckResult> => {
+      try {
+        const response = await fetcher(`https://crates.io/api/v1/crates/${encodeURIComponent(crate)}`, {
+          headers: { "User-Agent": "grasshopper-cli", Accept: "application/json" },
+          signal: AbortSignal.timeout(CHECK_TIMEOUT_MS),
+        });
+        return { name: "cargo", status: response.status === 200 ? "verified" : response.status === 404 ? "rejected" : "unknown" };
+      } catch {
+        return { name: "cargo", status: "unknown" };
+      }
+    })());
+  }
+
+  if (parsed.pypiPackage !== undefined) {
+    const pkg = parsed.pypiPackage;
+    pending.push((async (): Promise<CheckResult> => {
+      try {
+        const response = await fetcher(`https://pypi.org/pypi/${encodeURIComponent(pkg)}/json`, {
+          signal: AbortSignal.timeout(CHECK_TIMEOUT_MS),
+        });
+        return { name: "pypi", status: response.status === 200 ? "verified" : response.status === 404 ? "rejected" : "unknown" };
+      } catch {
+        return { name: "pypi", status: "unknown" };
+      }
+    })());
+  }
+
+  if (parsed.scoopApp !== undefined) {
+    const app = parsed.scoopApp;
+    pending.push((async (): Promise<CheckResult> => {
+      try {
+        const response = await fetcher(`https://raw.githubusercontent.com/ScoopInstaller/Main/master/bucket/${encodeURIComponent(app)}.json`, {
+          headers: { "User-Agent": "grasshopper-cli" },
+          signal: AbortSignal.timeout(CHECK_TIMEOUT_MS),
+        });
+        return { name: "scoop", status: response.status === 200 ? "verified" : response.status === 404 ? "rejected" : "unknown" };
+      } catch {
+        return { name: "scoop", status: "unknown" };
+      }
+    })());
+  }
+
   const results = await Promise.all(pending);
   if (results.every(result => result.status === "rejected")) return null;
   const checks: Record<string, CheckStatus> = {};
@@ -115,7 +160,7 @@ export async function verifyTool(tool: ToolRef, deps: VerifyToolDeps = {}): Prom
   return {
     ...parsed,
     verification: {
-      status: results.some(result => result.name !== "brew" && result.status === "verified") ? "verified" : "unverified",
+      status: results.some(result => result.name !== "brew" && result.name !== "scoop" && result.status === "verified") ? "verified" : "unverified",
       license: results.find(result => result.name === "github")?.license ?? null,
       checkedAt: new Date().toISOString(),
       checks,

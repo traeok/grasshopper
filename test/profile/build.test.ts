@@ -10,6 +10,7 @@ import { detectEnvironment } from "../../src/profile/environment.ts";
 import { validateProfile } from "../../src/privacy/egress.ts";
 import { StoredRecommendation } from "../../src/recs/store.ts";
 import { withTempHome } from "../helpers/env.ts";
+import { leakCorpusText } from "../helpers/leak-corpus.ts";
 
 function build(entries: HistoryEntry[], which: (name: string) => string | null = () => null) {
   const dumps = readShellDumps("bash");
@@ -85,7 +86,7 @@ describe("profile aggregation", () => {
       copyFileSync(new URL(`../fixtures/shell/bash.${kind}`, import.meta.url), target);
     }
     const realistic = await Bun.file(new URL("../fixtures/history/realistic-bash.txt", import.meta.url)).text();
-    const leaks = await Bun.file(new URL("../fixtures/history/leak-corpus.txt", import.meta.url)).text();
+    const leaks = leakCorpusText();
     const entries = parseBash(new TextEncoder().encode(realistic + "\n" + leaks));
     const { profile, pseudonyms, stats } = build(entries);
     const gs = Object.entries(pseudonyms).find(([, p]) => p.type === "alias" && p.value === "gs")?.[0];

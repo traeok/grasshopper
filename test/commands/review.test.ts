@@ -46,7 +46,12 @@ describe("review commands", () => {
     expect(selectRecs().map((rec) => rec.topic)).toEqual(["high-new", "high-old", "medium", "low", "accepted"]);
     expect(selectRecs({ all: true }).map((rec) => rec.topic)).toEqual(["high-new", "high-old", "medium", "low", "accepted", "implemented", "discarded"]);
     expect(selectRecs({ status: "discarded" }).map((rec) => rec.id)).toEqual([rows[6]!.id]);
+    expect(selectRecs({ impact: "high" }).map((rec) => rec.topic)).toEqual(["high-new", "high-old", "accepted"]);
+    expect(selectRecs({ category: "alias", impact: "medium" }).map((rec) => rec.topic)).toEqual(["medium"]);
+    expect(selectRecs({ category: "tool" })).toEqual([]);
     expect(() => selectRecs({ status: "invalid" })).toThrow(GhopError);
+    expect(() => selectRecs({ category: "invalid" })).toThrow(GhopError);
+    expect(() => selectRecs({ impact: "extreme" })).toThrow(GhopError);
     expect(() => selectRecs({ status: "" })).toThrow(GhopError);
   }));
 

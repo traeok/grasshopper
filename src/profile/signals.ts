@@ -1,3 +1,4 @@
+import { normalizeCommandName } from "../core/text.ts";
 import { splitCommands, tokenize } from "../history/tokenize.ts";
 import type { Shell } from "../history/source.ts";
 import type { NormEntry } from "../privacy/normalize.ts";
@@ -21,7 +22,7 @@ export function detectSignals(kept: NormEntry[], shell: Shell = "bash"): Profile
     const commands = splitCommands(tokens);
     const first = commands.find(command => command.words.length > 0);
     const words = first?.words.map(word => word.value) ?? [];
-    const cmd = words[0]?.replace(/\.(?:exe|cmd|bat|ps1)$/i, "").toLowerCase();
+    const cmd = words[0] ? normalizeCommandName(words[0]) : undefined;
     const args = words.slice(1);
     if (previousText !== null) {
       if (text === `sudo ${previousText}`) counts.retypedWithSudo++;
@@ -41,7 +42,7 @@ export function detectSignals(kept: NormEntry[], shell: Shell = "bash"): Profile
     for (let i = 0; i < commands.length; i++) {
       const command = commands[i]!;
       const values = command.words.map(word => word.value);
-      const name = values[0]?.replace(/\.(?:exe|cmd|bat|ps1)$/i, "").toLowerCase();
+      const name = values[0] ? normalizeCommandName(values[0]) : undefined;
       const rest = values.slice(1);
       const next = commands[i + 1]?.words[0]?.value;
       const piped = command.sep === "|" || command.sep === "|&";

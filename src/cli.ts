@@ -8,6 +8,7 @@ import { fg, palette } from "./ui/style.ts";
 import { register as registerAnalyze } from "./commands/analyze.ts";
 import { register as registerList } from "./commands/list.ts";
 import { register as registerShow } from "./commands/show.ts";
+import { register as registerStats } from "./commands/stats.ts";
 import { register as registerDiscard } from "./commands/discard.ts";
 import { register as registerDone } from "./commands/done.ts";
 import { register as registerReview } from "./commands/review.ts";
@@ -26,6 +27,7 @@ if (process.platform !== "win32") process.umask(0o077);
 const program = new Command().name("ghop").description("A private shell-history mentor").version(VERSION);
 program.addHelpText("after", `
 Start:       ghop setup
+Explore:     ghop stats · ghop analyze --local
 Inspect:     ghop analyze --dry-run --shell bash --histfile <fixture>
 Review:      ghop list · ghop show <id> · ghop chat <id>
 Implement:   ghop accept <id> --mode self|guided|auto · ghop undo <id>
@@ -41,6 +43,7 @@ try {
   registerAnalyze(program);
   registerList(program);
   registerShow(program);
+  registerStats(program);
   registerDiscard(program);
   registerDone(program);
   registerReview(program);
@@ -61,7 +64,7 @@ try {
     process.exitCode = err.exitCode;
   } else {
     const message = err instanceof Error ? err.message : "Unexpected error";
-    log.error("unexpected-cli-error", { categories: [err instanceof Error ? err.name : "unknown"] });
+    try { log.error("unexpected-cli-error", { categories: [err instanceof Error ? err.name : "unknown"] }); } catch { /* Data directory may be unwritable. */ }
     console.error(fg(palette.danger)(`✗ ${message} (details: ${logFile()})`));
     process.exitCode = 1;
   }

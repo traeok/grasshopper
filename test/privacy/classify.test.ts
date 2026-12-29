@@ -1,9 +1,9 @@
 import { expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
 import { setConfigValue } from "../../src/core/config.ts";
 import { classifyEntry } from "../../src/privacy/classify.ts";
 import type { Classification } from "../../src/privacy/classify.ts";
 import { withTempHome } from "../helpers/env.ts";
+import { leakCorpusLines } from "../helpers/leak-corpus.ts";
 
 const ctx = { knownWords: (word: string) => ["git", "cd", "npm", "docker", "Mixed9Alias", "Mixed9Function"].includes(word) };
 const corpusExpected: Classification[] = [
@@ -43,8 +43,7 @@ const corpusExpected: Classification[] = [
 ];
 
 test("leak corpus matches every ordered category and secret rule", () => withTempHome(() => {
-  const corpus = readFileSync(new URL("../fixtures/history/leak-corpus.txt", import.meta.url), "utf8")
-    .replace(/\r/g, "").replace(/\n$/, "").split("\n");
+  const corpus = leakCorpusLines();
   expect(corpus).toHaveLength(33);
   const counts: Record<string, number> = {};
   for (const [index, text] of corpus.entries()) {

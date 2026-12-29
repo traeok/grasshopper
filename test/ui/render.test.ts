@@ -2,6 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { stripVTControlCharacters } from "node:util";
 import { saveConfig, loadConfig } from "../../src/core/config.ts";
 import { openDb } from "../../src/core/db.ts";
+import { stableRef } from "../../src/profile/evidence.ts";
+import type { Profile } from "../../src/profile/types.ts";
 import type { PseudonymMap } from "../../src/privacy/pseudonyms.ts";
 import { renderText } from "../../src/recs/pseudonyms.ts";
 import type { StoredRecommendation } from "../../src/recs/store.ts";
@@ -48,6 +50,27 @@ describe("recommendation rendering", () => {
     expect(card).not.toContain("original values no longer available");
     const quoted = stripVTControlCharacters(renderCard(recommendation(), { "<path#1>": { type: "path", value: "/work/Bob's project" } }));
     expect(quoted).toContain('│ alias proj=\'cd "/work/Bob\'\\\'\'s project"\'');
+
+    const salt = "test-salt";
+    const recWithEvidence = recommendation({ evidence: [stableRef("template:cd <path#1>", map, salt), "signal:historyGrep"] });
+    const fakeProfile = {
+      signals: { historyGrep: 7 },
+      redFlags: [],
+      templates: [],
+      aliasCandidates: [{ t: "cd <path#1>", n: 12, len: 16, savedChars: 144, coveredBy: null }],
+      sequences: [],
+      projects: [],
+      retries: [],
+      aliases: [],
+      paths: [],
+      hosts: [],
+      typos: [],
+      slow: [],
+      trends: { available: false, reason: "collecting" },
+      environment: { history: { entries: 100, timestamps: true, sizeLimit: null, fileLimit: null, ignoreSpace: null, ignoreDups: null, appendIncremental: null, shared: null } },
+    } as unknown as Profile;
+    const grounded = stripVTControlCharacters(renderCard(recWithEvidence, map, { profile: fakeProfile, salt }));
+    expect(grounded).toContain("Evidence:\n  • `cd /work/project` (12×, ~144 chars saved)\n  • signal historyGrep (7×)");
   });
 
   test("cards preserve unresolved placeholders and explain unavailable originals", () => {

@@ -1,4 +1,5 @@
 import { loadConfig } from "../core/config.ts";
+import { normalizeCommandName } from "../core/text.ts";
 import type { HistoryEntry } from "../history/parse.ts";
 import type { Shell } from "../history/source.ts";
 import { splitCommands, tokenize } from "../history/tokenize.ts";
@@ -9,8 +10,9 @@ import {
   COMMON_TARGETS, PY_MODULES, NPX_LIKE, NPX_KNOWN, GIT_REF_SUBCOMMANDS,
   PKG_ARG_SUBCOMMANDS, HOST_ARG_COMMANDS, PATH_ARG_COMMANDS, FILE_EXTENSIONS,
 } from "./dictionary.ts";
+import type { PlaceholderType } from "./placeholders.ts";
 
-export type PlaceholderType = "path"|"url"|"host"|"cmd"|"alias"|"fn"|"arg"|"ref"|"pkg"|"script"|"var"|"str"|"num"|"val"|"glob"|"flag"|"subshell"|"heredoc";
+export type { PlaceholderType };
 export interface NormToken { text: string; literal?: { type: PlaceholderType; value: string } }
 export interface NormCommand { cmdKey: string; subKey: string|null; tokens: NormToken[]; rawCmd: string }
 export interface NormEntry { entry: HistoryEntry; commands: NormCommand[]; ops: string[] }
@@ -23,7 +25,7 @@ const pythonCommands: Record<string, true> = { python: true, python3: true, py: 
 const targetCommands: Record<string, true> = { make: true, just: true, task: true };
 const placeholder = (type: PlaceholderType, value: string): NormToken => ({ text: `<${type}>`, literal: { type, value } });
 const plain = (text: string): NormToken => ({ text });
-const commandName = (value: string): string => value.replace(/\.(?:exe|cmd|bat|ps1)$/i, "").toLowerCase();
+const commandName = normalizeCommandName;
 const pathValue = (value: string): string => /^(?:[A-Za-z]:[\\/]|[\\/]|~\/)\s*$/.test(value) ? value : value.replace(/[\\/]+$/, "");
 function contextName(names: Set<string>, value: string, shell?: Shell): string | undefined {
   if (names.has(value)) return value;

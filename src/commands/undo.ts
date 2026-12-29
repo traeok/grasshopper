@@ -3,6 +3,7 @@ import { GhopError } from "../core/errors.ts";
 import { tx } from "../core/db.ts";
 import { getRec, updateRec } from "../recs/store.ts";
 import { ToolRef } from "../llm/schema.ts";
+import { INSTALL_MANAGERS } from "../apply/installers.ts";
 import { removeBlock, writeReload } from "../apply/managed.ts";
 import { confirm } from "../ui/prompts.ts";
 import { parseRecommendationId } from "./list.ts";
@@ -22,9 +23,9 @@ export async function runUndo(id: number, options: { yes?: boolean } = {}): Prom
       : `unset -f ${name} 2>/dev/null`),
   ];
   if (applied.kind === "install") {
-    const field = applied.manager === "npm" ? "npmPackage" : applied.manager === "winget" ? "wingetId" : "brewFormula";
-    if (!ToolRef.safeParse({ name: "undo", [field]: applied.id }).success) throw new GhopError("Stored install identifier is invalid; uninstall it manually.");
-    const argv = applied.manager === "winget" ? ["winget", "uninstall", "--id", applied.id, "--exact"] : applied.manager === "npm" ? ["npm", "uninstall", "--global", applied.id] : ["brew", "uninstall", applied.id];
+    const spec = INSTALL_MANAGERS[applied.manager];
+    if (!ToolRef.safeParse({ name: "undo", [spec.toolField]: applied.id }).success) throw new GhopError("Stored install identifier is invalid; uninstall it manually.");
+    const argv = spec.uninstallArgv(applied.id);
     console.log(argv.join(" "));
     if (!options.yes && !await confirm({ message: "Uninstall this tool?", initialValue: false })) return;
     const proc = Bun.spawn(argv, { stdin: "inherit", stdout: "inherit", stderr: "inherit", env: process.env });

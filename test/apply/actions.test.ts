@@ -1,3 +1,4 @@
+import { stripVTControlCharacters } from "node:util";
 import { describe, expect, spyOn, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -191,7 +192,8 @@ describe("applying approved actions", () => {
       expect(Number.isNaN(Date.parse(applied.at))).toBe(false);
       expect(spawn).not.toHaveBeenCalled();
     } finally { spawn.mockRestore(); }
-    const result = Bun.spawnSync([bash!, "--noprofile", "--norc", "-c", 'source "$1"; printf "%s" "${BASH_ALIASES[quoted]}"', "fixture", toShellPath(managedFile("bash"), "bash")], { env: process.env });
+    const inspectAlias = 'source "$1"; if (( BASH_VERSINFO[0] >= 4 )); then printf "%s" "${BASH_ALIASES[quoted]}"; else def=$(alias quoted); eval "set -- ${def#alias quoted=}"; printf "%s" "$1"; fi';
+    const result = Bun.spawnSync([bash!, "--noprofile", "--norc", "-c", inspectAlias, "fixture", toShellPath(managedFile("bash"), "bash")], { env: process.env });
     expect(result.exitCode).toBe(0);
     expect(new TextDecoder().decode(result.stdout)).toBe(command);
     expect(readFileSync(reloadFile("bash"), "utf8")).toContain("source '");
@@ -505,14 +507,14 @@ exit 0
           "PATH=; __ghop_nudges=('echo $(printf executed) *' 'literal'); __ghop_nudge 'echo $(printf executed) *'; __ghop_nudge 'echo not-a-match'",
           "exit 0", "",
         ].join("\n");
-        result = Bun.spawnSync([binary!, ...(shell === "bash" ? ["--noprofile", "--norc"] : ["-f"]), "-i"], {
+        result = Bun.spawnSync([binary!, ...(shell === "bash" ? ["--noprofile", "--norc"] : ["-f", "+Z"]), "-i"], {
           env: { ...process.env, CI: "", GHOP_DISABLE: "", TERM: "xterm", PS1: "", PS2: "" },
           stdin: Buffer.from(script), stdout: "pipe", stderr: "pipe", timeout: 20000,
         });
       }
       expect(result.exitCode).toBe(0);
       const stdout = new TextDecoder().decode(result.stdout);
-      const stderr = new TextDecoder().decode(result.stderr);
+      const stderr = stripVTControlCharacters(new TextDecoder().decode(result.stderr));
       const reminders = (shell === "powershell" ? stdout : stderr).match(/^ghop: use .*$/gm);
       expect(reminders).toEqual([
         "ghop: use short0 instead of echo 'a b'",

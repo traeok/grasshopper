@@ -15,5 +15,13 @@ test("configuration validates edits and restores defaults", async () => {
     expect(getConfigValue("analysis.maxRecommendations")).toBe(8);
     expect(existsSync(configFile())).toBe(true);
     expect(() => setConfigValue("privacy.extraDropPatterns", '["["]')).toThrow();
+    setConfigValue("llm.baseUrl", "http://localhost:11434/v1");
+    expect(getConfigValue("llm.baseUrl")).toBe("http://localhost:11434/v1");
+    expect(() => setConfigValue("llm.baseUrl", "https://user:pass@api.example.com/v1")).toThrow();
+    expect(() => setConfigValue("llm.baseUrl", "file:///etc/passwd")).toThrow();
+    setConfigValue("llm.apiKeyEnv", "OPENAI_API_KEY");
+    expect(() => setConfigValue("llm.apiKeyEnv", "not-valid-env")).toThrow();
+    unsetConfigValue("llm.baseUrl");
+    expect(getConfigValue("llm.baseUrl")).toBeNull();
   });
 });

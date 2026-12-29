@@ -143,7 +143,7 @@ export function registerHookTests(shell: Shell): void {
         "",
       ].join("\n");
       const before = Date.now() / 1000;
-      const result = Bun.spawnSync([binary!, ...(shell === "bash" ? ["--noprofile", "--norc"] : ["-f"]), "-i"], {
+      const result = Bun.spawnSync([binary!, ...(shell === "bash" ? ["--noprofile", "--norc"] : ["-f", "+Z"]), "-i"], {
         stdin: Buffer.from(script), stdout: "pipe", stderr: "pipe", timeout: 20000,
         env: { ...process.env, CI: "", GHOP_DISABLE: "", TERM: "xterm", PS1: "", PS2: "" },
       });
@@ -180,7 +180,12 @@ export function registerHookTests(shell: Shell): void {
     }), 30000);
 
     if (shell === "bash") {
-      runTest("preserves and de-duplicates array prompt hooks around status capture", () => withTempHome(home => {
+      const supportsPromptArray = (() => {
+        if (!binary) return false;
+        const probe = Bun.spawnSync([binary, "--noprofile", "--norc", "-c", '(( BASH_VERSINFO[0] > 5 || (BASH_VERSINFO[0] == 5 && BASH_VERSINFO[1] >= 1) ))'], { stdin: "ignore", stdout: "ignore", stderr: "ignore" });
+        return probe.exitCode === 0;
+      })();
+      test.skipIf(!supportsPromptArray)("preserves and de-duplicates array prompt hooks around status capture", () => withTempHome(home => {
         const root = process.env.GRASSHOPPER_HOME!;
         const bin = join(root, "bin");
         mkdirSync(bin);

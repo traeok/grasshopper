@@ -214,3 +214,23 @@ test("invalid winget identifiers never reach a process", async () => {
   })).rejects.toThrow();
   expect(spawned).toBe(false);
 });
+
+test("cargo, pypi, and scoop verify against their public registries", async () => {
+  const urls: string[] = [];
+  const tool = await verifyTool({ name: "ripgrep", githubRepo: "BurntSushi/ripgrep", cargoCrate: "ripgrep", pypiPackage: "ruff", scoopApp: "ripgrep" }, {
+    fetch: async (url) => {
+      urls.push(url);
+      if (url.includes("api.github.com")) return Response.json({ license: { spdx_id: "MIT" } });
+      return new Response(null, { status: 200 });
+    },
+  });
+  expect(urls).toContain("https://crates.io/api/v1/crates/ripgrep");
+  expect(urls).toContain("https://pypi.org/pypi/ruff/json");
+  expect(urls).toContain("https://raw.githubusercontent.com/ScoopInstaller/Main/master/bucket/ripgrep.json");
+  expect(tool?.verification).toMatchObject({
+    status: "verified",
+    checks: { github: "verified", cargo: "verified", pypi: "verified", scoop: "verified" },
+  });
+  const scoopOnly = await verifyTool({ name: "app", scoopApp: "app" }, { fetch: async () => new Response(null, { status: 200 }) });
+  expect(scoopOnly?.verification).toMatchObject({ status: "unverified", checks: { scoop: "verified" } });
+});

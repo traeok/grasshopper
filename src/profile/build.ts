@@ -1,5 +1,6 @@
 import type { Config } from "../core/config.ts";
 import { localDate } from "../core/dates.ts";
+import { osaDistance } from "../core/text.ts";
 import type { HistoryEntry } from "../history/parse.ts";
 import type { HistorySource } from "../history/source.ts";
 import type { ShellDumps } from "../history/shell-dumps.ts";
@@ -18,17 +19,6 @@ import type { AnalysisStats, Profile } from "./types.ts";
 import { prepareEntries } from "./entries.ts";
 import { contiguous, rankSequences, telemetryPatterns } from "./telemetry.ts";
 
-// Optimal-string-alignment distance includes adjacent transpositions (gti → git).
-function distance(a: string, b: string): number {
-  const rows = Array.from({ length: a.length + 1 }, () => new Array<number>(b.length + 1).fill(0));
-  for (let i = 0; i <= a.length; i++) rows[i]![0] = i;
-  for (let j = 0; j <= b.length; j++) rows[0]![j] = j;
-  for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++) {
-    rows[i]![j] = Math.min(rows[i - 1]![j]! + 1, rows[i]![j - 1]! + 1, rows[i - 1]![j - 1]! + Number(a[i - 1] !== b[j - 1]));
-    if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) rows[i]![j] = Math.min(rows[i]![j]!, rows[i - 2]![j - 2]! + 1);
-  }
-  return rows[a.length]![b.length]!;
-}
 const ranked = (counts: Map<string, number>, cap: number) => [...counts].sort(([a, an], [b, bn]) => bn - an || a.localeCompare(b)).slice(0, cap).map(([c, n]) => ({ c, n }));
 
 export function buildProfile(input: {
@@ -104,7 +94,7 @@ export function buildProfile(input: {
     const key = JSON.stringify(seq), row = grams.get(key) ?? { seq, n: 0 }; row.n++; grams.set(key, row);
   }
   const sequences = rankSequences(grams.values());
-  const telemetry = telemetryPatterns(kept, rendered, valid, (a, b) => distance(a, b) <= (a.length <= 4 ? 1 : 2));
+  const telemetry = telemetryPatterns(kept, rendered, valid, (a, b) => osaDistance(a, b) <= (a.length <= 4 ? 1 : 2));
   const repeatMap = new Map<string, { t: string; runs: number; maxRun: number }>();
   for (let i = 0; i < rendered.length;) {
     let end = i + 1; while (end < rendered.length && rendered[end] === rendered[i]) end++;
@@ -122,7 +112,7 @@ export function buildProfile(input: {
     }
     const limit = prefix ? 2 : typed.length <= 4 ? 1 : 2;
     const usage = prefix ? subs : commands;
-    const match = [...candidates].map(meant => ({ meant, d: distance(typed, meant) })).filter(m => m.d > 0 && m.d <= limit)
+    const match = [...candidates].map(meant => ({ meant, d: osaDistance(typed, meant) })).filter(m => m.d > 0 && m.d <= limit)
       .sort((a, b) => a.d - b.d || (usage.get(prefix + b.meant) ?? 0) - (usage.get(prefix + a.meant) ?? 0) || a.meant.localeCompare(b.meant))[0];
     if (!match || !safe(prefix + match.meant)) return;
     const key = prefix + typed, row = typoCounts.get(key) ?? { typed: key, meant: prefix + match.meant, n: 0 }; row.n++; typoCounts.set(key, row);

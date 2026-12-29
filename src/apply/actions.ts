@@ -11,6 +11,7 @@ import type { PseudonymMap } from "../privacy/pseudonyms.ts";
 import type { Profile } from "../profile/types.ts";
 import { depseudonymizeForShell } from "../recs/pseudonyms.ts";
 import type { StoredRecommendation } from "../recs/store.ts";
+import { INSTALL_MANAGERS, isInstallVerified, toolIdentifierForManager } from "./installers.ts";
 import { renderManaged, writeReload } from "./managed.ts";
 import { findShellBinary, powerShellNames, renderAlias, syntaxCheck } from "./shells.ts";
 
@@ -68,25 +69,19 @@ function validatedAction(rec: StoredRecommendation): Action {
 }
 
 function installArgv(rec: StoredRecommendation, action: Extract<Action, { type: "install" }>): string[] {
-  const identifier = action.manager === "winget" ? "wingetId" : action.manager === "npm" ? "npmPackage" : "brewFormula";
   const tool = ToolRef.safeParse(rec.tool);
-  if (!tool.success || tool.data[identifier] !== action.id) {
+  if (!tool.success || toolIdentifierForManager(tool.data, action.manager) !== action.id) {
     throw new GhopError("Install identifier does not match the verified tool.");
   }
-  if (rec.tool?.verification.checks[action.manager] !== "verified"
-    || (action.manager === "brew" && rec.tool.verification.checks.github !== "verified")) {
+  if (!rec.tool || !isInstallVerified(action.manager, rec.tool.verification.checks)) {
     throw new GhopError(`The ${action.manager} package has not been verified for automatic installation.`);
   }
-  switch (action.manager) {
-    case "winget": return ["winget", "install", "--id", action.id, "--exact", "--source", "winget"];
-    case "npm": return ["npm", "install", "--global", action.id];
-    case "brew": return ["brew", "install", action.id];
-  }
+  return INSTALL_MANAGERS[action.manager].installArgv(action.id);
 }
 
 function requireInstallManager(manager: Extract<Action, { type: "install" }>["manager"]): void {
-  if (manager === "winget" && process.platform !== "win32") {
-    throw new GhopError("winget automatic installation requires Windows.");
+  if (INSTALL_MANAGERS[manager].windowsOnly && process.platform !== "win32") {
+    throw new GhopError(`${manager} automatic installation requires Windows.`);
   }
   if (!Bun.which(manager)) throw new GhopError(`${manager} is not installed or not on PATH.`);
 }

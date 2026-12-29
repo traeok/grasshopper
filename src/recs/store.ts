@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { InstallManagerSchema } from "../apply/installers.ts";
 import { openDb, tx } from "../core/db.ts";
 import { GhopError } from "../core/errors.ts";
 import { Action, Category, Level, ToolRef } from "../llm/schema.ts";
@@ -17,7 +18,7 @@ const VerifiedTool = ToolRef.extend({ verification: ToolVerification });
 const Shell = z.enum(["bash", "zsh", "powershell"]);
 const Applied = z.discriminatedUnion("kind", [
   z.object({ at: z.string(), kind: z.literal("managed"), shell: Shell, aliasNames: z.array(z.string()), functionNames: z.array(z.string()) }),
-  z.object({ at: z.string(), kind: z.literal("install"), shell: Shell, argv: z.array(z.string()), manager: z.enum(["winget", "npm", "brew"]), id: z.string(), initBlock: z.boolean(), aliasNames: z.array(z.string()), functionNames: z.array(z.string()) }),
+  z.object({ at: z.string(), kind: z.literal("install"), shell: Shell, argv: z.array(z.string()), manager: InstallManagerSchema, id: z.string(), initBlock: z.boolean(), aliasNames: z.array(z.string()), functionNames: z.array(z.string()) }),
 ]);
 export const StoredRecommendation = z.object({
   id: z.number().int().positive(), topic: z.string(), key: z.string(), actionKey: z.string().nullable(),

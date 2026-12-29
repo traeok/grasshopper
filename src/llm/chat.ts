@@ -4,6 +4,7 @@ import { openDb } from "../core/db.ts";
 import { GhopError } from "../core/errors.ts";
 import { COMMANDS } from "../privacy/dictionary.ts";
 import { redactOutboundText, validateProfile } from "../privacy/egress.ts";
+import { PLACEHOLDER_TYPE_PATTERN } from "../privacy/placeholders.ts";
 import type { SensitiveLiteral } from "../privacy/literals.ts";
 import type { PseudonymMap } from "../privacy/pseudonyms.ts";
 import type { Profile } from "../profile/types.ts";
@@ -74,6 +75,12 @@ const ProfileSchema: z.ZodType<Profile> = z.object({
   })),
 });
 
+/** Best-effort profile lookup for local card evidence display; never throws on legacy/pruned rows. */
+export function loadAnalysisProfile(analysisId: string): Profile | null {
+  try { return loadAnalysis(analysisId)?.profile ?? null; }
+  catch { return null; }
+}
+
 export function loadAnalysis(analysisId: string): ChatAnalysis | null {
   const row = z.object({ profile: z.string() }).nullable().parse(
     openDb().query("SELECT profile FROM analyses WHERE id = ?").get(analysisId),
@@ -89,9 +96,11 @@ export function loadAnalysis(analysisId: string): ChatAnalysis | null {
   return { profile: parsed.data, pseudonyms: loadPseudonyms(analysisId) };
 }
 
+const REFERENCE_RE = new RegExp(`<(?:${PLACEHOLDER_TYPE_PATTERN})#\\d+>|[A-Za-z0-9_+-]+(?:\\.[A-Za-z0-9_+-]+)*`, "g");
+
 function references(text: string): Set<string> {
   const result = new Set<string>();
-  for (const [token] of text.matchAll(/<(?:path|url|host|cmd|alias|fn|arg|ref|pkg|script|var|str|num|val|glob|flag|subshell|heredoc)#\d+>|[A-Za-z0-9_+-]+(?:\.[A-Za-z0-9_+-]+)*/g)) {
+  for (const [token] of text.matchAll(REFERENCE_RE)) {
     if (token.startsWith("<") || COMMANDS.has(token.toLowerCase())) result.add(token.toLowerCase());
   }
   return result;

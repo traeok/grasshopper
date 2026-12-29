@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { InstallManagerSchema } from "../apply/installers.ts";
 
 export const Level = z.enum(["low", "medium", "high"]);
 export type Level = z.infer<typeof Level>;
@@ -11,6 +12,9 @@ export const ToolRef = z.object({
   npmPackage: z.string().max(214).regex(/^(@[a-z0-9][a-z0-9._~-]*\/)?[a-z0-9][a-z0-9._~-]*$/).optional(),
   wingetId: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9.+_-]{1,100}$/).optional(),
   brewFormula: z.string().regex(/^[a-z0-9][a-z0-9@._+-]{0,100}$/).optional(),
+  cargoCrate: z.string().regex(/^[a-zA-Z][a-zA-Z0-9_-]{0,63}$/).optional(),
+  pypiPackage: z.string().regex(/^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,198}[A-Za-z0-9])?$/).optional(),
+  scoopApp: z.string().regex(/^[a-z0-9][a-z0-9._-]{0,100}$/).optional(),
 });
 export type ToolRef = z.infer<typeof ToolRef>;
 
@@ -18,7 +22,7 @@ const shellLine = z.string().max(300).refine((line) => !line.includes("\n"), "Mu
 export const Action = z.discriminatedUnion("type", [
   z.object({ type: z.literal("alias"), name: z.string().regex(/^[A-Za-z][A-Za-z0-9_-]{0,31}$/), command: shellLine }),
   z.object({ type: z.literal("snippet"), description: z.string().max(200), lines: z.array(shellLine).min(1).max(30) }),
-  z.object({ type: z.literal("install"), manager: z.enum(["winget", "npm", "brew"]), id: z.string().max(214), initLines: z.array(z.string()).max(10).default([]) }),
+  z.object({ type: z.literal("install"), manager: InstallManagerSchema, id: z.string().max(214), initLines: z.array(z.string()).max(10).default([]) }),
 ]);
 export type Action = z.infer<typeof Action>;
 

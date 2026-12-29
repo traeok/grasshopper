@@ -1,5 +1,6 @@
 import { isIP } from "node:net";
 import { EgressBlockedError } from "../core/errors.ts";
+import { osaDistance } from "../core/text.ts";
 import { STATIC_SYSTEM_PROMPTS } from "../llm/prompts.ts";
 import { evidenceVocabulary } from "../profile/evidence.ts";
 import type { Profile } from "../profile/types.ts";
@@ -18,20 +19,8 @@ type OutboundMessage = { role: "system" | "user" | "assistant"; content: string 
 type OutboundContext = { literals: readonly SensitiveLiteral[] };
 export interface RedactionFinding { category: string; count: number }
 
-// Optimal-string-alignment distance, including adjacent transpositions (gti → git).
 function closeTypo(typed: string, meant: string): boolean {
-  if (Math.abs(typed.length - meant.length) > 2) return false;
-  const rows = Array.from({ length: typed.length + 1 }, () => new Array<number>(meant.length + 1).fill(0));
-  for (let i = 0; i <= typed.length; i++) rows[i]![0] = i;
-  for (let j = 0; j <= meant.length; j++) rows[0]![j] = j;
-  for (let i = 1; i <= typed.length; i++) for (let j = 1; j <= meant.length; j++) {
-    rows[i]![j] = Math.min(rows[i - 1]![j]! + 1, rows[i]![j - 1]! + 1,
-      rows[i - 1]![j - 1]! + Number(typed[i - 1] !== meant[j - 1]));
-    if (i > 1 && j > 1 && typed[i - 1] === meant[j - 2] && typed[i - 2] === meant[j - 1]) {
-      rows[i]![j] = Math.min(rows[i]![j]!, rows[i - 2]![j - 2]! + 1);
-    }
-  }
-  return rows[typed.length]![meant.length]! <= 2;
+  return Math.abs(typed.length - meant.length) <= 2 && osaDistance(typed, meant) <= 2;
 }
 
 function validTypo(typed: string, meant: string): boolean {
@@ -57,7 +46,7 @@ export function validateProfile(profile: Profile): void {
       } else if (parts.length === 4 && parts[0] === "memory" && typeof parts[1] === "number" && parts[2] === "evidence" && typeof parts[3] === "number") {
         safe = vocabulary.has(value);
       } else if (parts.length === 3 && parts[0] === "memory" && typeof parts[1] === "number" && parts[2] === "tool") {
-        safe = /^(gh|npm|winget|brew):[A-Za-z0-9@._/+-]{1,214}$/.test(value);
+        safe = /^(gh|npm|winget|brew|cargo|pypi|scoop):[A-Za-z0-9@._/+-]{1,214}$/.test(value);
       } else if (parts.length === 5 && parts[0] === "memory" && typeof parts[1] === "number" && parts[2] === "adoption"
         && typeof parts[3] === "number" && parts[4] === "a") {
         safe = /^<alias#[1-9]\d{0,2}>$/.test(value) && vocabulary.has(`alias:${value}`);

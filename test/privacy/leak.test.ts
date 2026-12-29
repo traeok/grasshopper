@@ -5,6 +5,7 @@ import { shellDump } from "../../src/core/paths.ts";
 import { prepareAnalysis } from "../../src/llm/analyze.ts";
 import { assertOutboundSafe, validateProfile } from "../../src/privacy/egress.ts";
 import { withTempHome } from "../helpers/env.ts";
+import { leakCorpusText } from "../helpers/leak-corpus.ts";
 
 test("the full mixed-fixture profile and request contain no leak canaries", () => withTempHome(async home => {
   for (const kind of ["aliases", "info"] as const) {
@@ -12,7 +13,7 @@ test("the full mixed-fixture profile and request contain no leak canaries", () =
     mkdirSync(dirname(target), { recursive: true });
     copyFileSync(new URL(`../fixtures/shell/bash.${kind}`, import.meta.url), target);
   }
-  const leaks = await Bun.file(new URL("../fixtures/history/leak-corpus.txt", import.meta.url)).text();
+  const leaks = leakCorpusText();
   const realistic = await Bun.file(new URL("../fixtures/history/realistic-bash.txt", import.meta.url)).text();
   const canaries = (await Bun.file(new URL("../fixtures/history/canaries.txt", import.meta.url)).text())
     .split(/\r?\n/).filter(Boolean);

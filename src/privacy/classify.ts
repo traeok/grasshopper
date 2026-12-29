@@ -1,4 +1,5 @@
 import { loadConfig } from "../core/config.ts";
+import { normalizeCommandName } from "../core/text.ts";
 import type { Shell } from "../history/source.ts";
 import { splitCommands, tokenize } from "../history/tokenize.ts";
 import { findHighEntropyTokens } from "./entropy.ts";
@@ -33,9 +34,7 @@ const REGISTRY_FLAGS: Record<string, true> = {
 };
 const ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/;
 
-function commandName(word: string): string {
-  return word.toLowerCase().replace(/\.(?:exe|cmd|bat|ps1)$/, "");
-}
+const commandName = normalizeCommandName;
 
 function onlyVariableReferences(value: string): boolean {
   const parts = value.replace(/["']/g, "").trim().split(/\s+/);

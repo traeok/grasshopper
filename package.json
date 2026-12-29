@@ -14,6 +14,7 @@
   "scripts": {
     "test": "bun test",
     "typecheck": "tsc --noEmit",
+    "build": "bun build --compile src/cli.ts --outfile dist/ghop",
     "ghop": "bun src/cli.ts",
     "art:generate": "bun scripts/render-logo.ts"
   },

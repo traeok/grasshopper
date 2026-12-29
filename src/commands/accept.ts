@@ -1,8 +1,10 @@
 import type { Command } from "commander";
 import { loadConfig } from "../core/config.ts";
 import { GhopError } from "../core/errors.ts";
+import { getMeta } from "../core/state.ts";
 import { detectShell } from "../history/source.ts";
 import { readShellDumps } from "../history/shell-dumps.ts";
+import { loadAnalysisProfile } from "../llm/chat.ts";
 import { detectEnvironment } from "../profile/environment.ts";
 import { getRec, updateRec } from "../recs/store.ts";
 import { loadPseudonyms } from "../recs/pseudonyms.ts";
@@ -25,7 +27,7 @@ export async function runAccept(id: number, options: { mode?: string; yes?: bool
   if (mode && !["self", "guided", "auto"].includes(mode)) throw new GhopError("Mode must be self, guided, or auto.");
   if (!mode && process.stdin.isTTY && process.stdout.isTTY) {
     if (!availability.ok) console.log(dim(`Automatic change unavailable: ${availability.reason}`));
-    const choices = [{ value: "self", label: "Do it myself" }, { value: "guided", label: "Guide me with smol" }];
+    const choices = [{ value: "self", label: "Do it myself" }, { value: "guided", label: "Guide me step by step" }];
     if (availability.ok) choices.push({ value: "auto", label: "Do it for me" });
     const configured = loadConfig().automation.defaultMode;
     mode = await select({ message: "How would you like to implement it?", options: choices, initialValue: choices.some(c => c.value === configured) ? configured : "self" });
@@ -33,7 +35,7 @@ export async function runAccept(id: number, options: { mode?: string; yes?: bool
   mode ??= "self";
   if (mode === "self") {
     updateRec(id, { status: "accepted", acceptMode: "self" });
-    console.log(renderCard(getRec(id), ctx.map));
+    console.log(renderCard(getRec(id), ctx.map, { profile: loadAnalysisProfile(rec.analysisId), salt: getMeta("installSalt") }));
     console.log(`When you're done: ghop done ${id}`);
     return;
   }

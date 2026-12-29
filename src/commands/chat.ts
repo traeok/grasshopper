@@ -1,3 +1,4 @@
+import { INSTALL_MANAGERS, formatShellArgv } from "../apply/installers.ts";
 import { renderAlias } from "../apply/shells.ts";
 import { spinner } from "@clack/prompts";
 import type { Command } from "commander";
@@ -9,7 +10,7 @@ import type { Shell } from "../history/source.ts";
 import { sanitizeAction } from "../llm/analyze.ts";
 import { appendChat, buildChatMessages, extractActionProposal, loadAnalysis, loadChat } from "../llm/chat.ts";
 import type { ChatMode } from "../llm/chat.ts";
-import { OmpGateway } from "../llm/gateway.ts";
+import { createGateway } from "../llm/gateway.ts";
 import { GUIDE_KICKOFF } from "../llm/prompts.ts";
 import { actionKey } from "../llm/schema.ts";
 import type { Action } from "../llm/schema.ts";
@@ -21,7 +22,7 @@ import { getRec, updateRec } from "../recs/store.ts";
 import { PHRASES } from "../ui/art.ts";
 import { confirm, requireTTY } from "../ui/prompts.ts";
 import { renderMarkdownLite } from "../ui/render.ts";
-import { danger, leaf, stem } from "../ui/style.ts";
+import { danger, dim, leaf, stem } from "../ui/style.ts";
 import { performDiscard } from "./discard.ts";
 import { performDone } from "./done.ts";
 import { parseRecommendationId } from "./list.ts";
@@ -62,10 +63,8 @@ function printProposal(action: Action, map: PseudonymMap, recId: number, shell: 
   } else if (action.type === "snippet") {
     lines = action.lines.map(resolve);
   } else {
-    const argv = action.manager === "winget"
-      ? ["winget", "install", "--id", action.id, "--exact", "--source", "winget"]
-      : action.manager === "npm" ? ["npm", "install", "--global", action.id] : ["brew", "install", action.id];
-    lines = [argv.join(" "), ...action.initLines.map(resolve)];
+    const argv = INSTALL_MANAGERS[action.manager].installArgv(action.id);
+    lines = [formatShellArgv(argv, shell, stripTerminalControls), ...action.initLines.map(resolve)];
   }
   console.log("Proposed change:");
   for (const line of lines) console.log(`${stem("│ ")}${line}`);
@@ -82,7 +81,7 @@ export async function runChat(id: number, mode: ChatMode): Promise<void> {
   const literals = await harvestSensitiveLiterals(config);
   const ctx = { literals, pseudonyms };
   const packageManagers = analysis?.profile.environment.packageManagers ?? [];
-  const gateway = new OmpGateway({ command: config.llm.command, model: config.llm.model, timeoutMs: config.llm.timeoutSec * 1000, literals });
+  const gateway = createGateway(config, literals);
   let pendingAction: Action | null = null;
 
   async function sendMessage(content: string): Promise<void> {
@@ -111,7 +110,16 @@ export async function runChat(id: number, mode: ChatMode): Promise<void> {
   }
 
   console.log(`Recommendation #${recId}: ${renderText(rec.title, pseudonyms)}`);
-  console.log("Commands: /accept /discard /apply /done /exit");
+  console.log("Commands: /accept /discard [reason] /apply /done /exit");
+  const prior = loadChat(recId);
+  if (prior.length > 0 && mode === "discuss") {
+    const shown = prior.slice(-6);
+    console.log(dim(`Resuming conversation (${prior.length} prior message${prior.length === 1 ? "" : "s"}):`));
+    for (const turn of shown) {
+      const prefix = turn.role === "user" ? leaf("you › ") : stem("sensei › ");
+      console.log(`${prefix}${turn.role === "assistant" ? renderMarkdownLite(renderText(turn.content, pseudonyms)) : renderText(turn.content, pseudonyms)}`);
+    }
+  }
   if (mode === "guide") {
     try { await sendMessage(GUIDE_KICKOFF); }
     catch (error) { if (!reportChatError(error)) throw error; }
@@ -127,8 +135,9 @@ export async function runChat(id: number, mode: ChatMode): Promise<void> {
       return;
     }
     try {
-      if (command === "/discard") {
-        performDiscard(recId);
+      if (command === "/discard" || command.startsWith("/discard ")) {
+        const reason = command.slice("/discard".length).trim() || undefined;
+        performDiscard(recId, reason);
         return;
       }
       if (command === "/done") {
@@ -165,6 +174,6 @@ export async function runChat(id: number, mode: ChatMode): Promise<void> {
 }
 
 export function register(program: Command): void {
-  program.command("chat").description("Discuss a recommendation with smol")
+  program.command("chat").description("Discuss a recommendation with the configured model")
     .argument("<id>").action(async (id: string) => { await runChat(parseRecommendationId(id), "discuss"); });
 }

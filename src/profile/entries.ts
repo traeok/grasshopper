@@ -1,3 +1,4 @@
+import { normalizeCommandName } from "../core/text.ts";
 import type { HistoryEntry } from "../history/parse.ts";
 import type { Shell } from "../history/source.ts";
 import type { ShellDumps } from "../history/shell-dumps.ts";
@@ -19,7 +20,7 @@ export function prepareEntries(entries: HistoryEntry[], shell: Shell, dumps: She
     kept.push(normalized);
     for (const command of normalized.commands) {
       if (command.cmdKey !== "<cmd>" || !command.tokens.some(token => token.literal?.type === "cmd" && token.literal.value === command.rawCmd)) continue;
-      const name = command.rawCmd.toLowerCase().replace(/\.(?:exe|cmd|bat|ps1)$/, "");
+      const name = normalizeCommandName(command.rawCmd);
       unknownCounts.set(name, (unknownCounts.get(name) ?? 0) + 1);
     }
   });

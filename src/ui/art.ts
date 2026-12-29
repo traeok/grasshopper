@@ -1,5 +1,6 @@
 import { randomInt } from "node:crypto";
 import { readFileSync, writeSync } from "node:fs";
+import logoPath from "../../assets/grasshopper.png" with { type: "file" };
 import { loadConfig } from "../core/config.ts";
 import { leaf, stem, wheat } from "./style.ts";
 
@@ -53,7 +54,12 @@ export function printArt(): void {
   const iterm = program === "iterm.app" || (!program && env.ITERM_SESSION_ID);
   if (!kitty && !iterm) return console.log(ART);
 
-  const png = readFileSync(new URL("../../assets/grasshopper.png", import.meta.url));
+  let png: Buffer;
+  try {
+    png = readFileSync(logoPath);
+  } catch {
+    return console.log(ART);
+  }
   const data = png.toString("base64");
   const columns = Math.min(20, stdout.columns || 20);
   const rows = Math.min(8, Math.max(1, (stdout.rows || 10) - 2));
@@ -80,7 +86,7 @@ export function printArt(): void {
 export const PHRASES = {
   welcome: "Welcome, young grasshopper.",
   analyzing: "Meditating on your history…",
-  chatting: "Consulting the smol sensei…",
+  chatting: "Consulting the sensei…",
   empty: "Nothing new to learn today. Practice is the path.",
   done: "Well done, grasshopper.",
   discarded: "Discarded. The grasshopper hops on.",

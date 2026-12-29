@@ -3,16 +3,16 @@ import { z } from "zod";
 import { openDb } from "../core/db.ts";
 import { GhopError } from "../core/errors.ts";
 import { dbFile } from "../core/paths.ts";
+import { EXACT_NUMBERED_PLACEHOLDER_RE, PlaceholderTypeSchema, anyPlaceholderRe } from "../privacy/placeholders.ts";
 import type { PseudonymMap } from "../privacy/pseudonyms.ts";
 import { tokenize } from "../history/tokenize.ts";
 import type { Shell } from "../history/source.ts";
 import { dim, sprout } from "../ui/style.ts";
 
-const PlaceholderType = z.enum(["path", "url", "host", "cmd", "alias", "fn", "arg", "ref", "pkg", "script", "var", "str", "num", "val", "glob", "flag", "subshell", "heredoc"]);
-const placeholderPattern = /<(path|url|host|cmd|alias|fn|arg|ref|pkg|script|var|str|num|val|glob|flag|subshell|heredoc)(?:#\d+)?>/g;
+const placeholderPattern = anyPlaceholderRe();
 const PseudonymMapSchema = z.record(
-  z.string().regex(/^<(?:path|url|host|cmd|alias|fn|arg|ref|pkg|script|var|str|num|val|glob|flag|subshell|heredoc)#[1-9]\d{0,2}>$/),
-  z.object({ type: PlaceholderType, value: z.string() }).strict(),
+  z.string().regex(EXACT_NUMBERED_PLACEHOLDER_RE),
+  z.object({ type: PlaceholderTypeSchema, value: z.string() }).strict(),
 ).superRefine((map, ctx) => {
   for (const [id, entry] of Object.entries(map)) {
     if (!id.startsWith(`<${entry.type}#`)) ctx.addIssue({ code: "custom", path: [id, "type"], message: "Placeholder type does not match its identifier" });

@@ -1,3 +1,4 @@
+import { normalizeCommandName } from "../core/text.ts";
 import type { HistoryEntry } from "../history/parse.ts";
 import { splitCommands, tokenize } from "../history/tokenize.ts";
 import type { DropCategory } from "../privacy/classify.ts";
@@ -22,13 +23,13 @@ export function detectRedFlags(entries: HistoryEntry[], classifications: { drop:
       const words = command.words.map(word => word.value);
       let effective = 0;
       let sudo = false;
-      while (effective < words.length && WRAPPERS.has(words[effective]!.replace(/\.(?:exe|cmd|bat|ps1)$/i, "").toLowerCase())) {
+      while (effective < words.length && WRAPPERS.has(normalizeCommandName(words[effective]!))) {
         if (words[effective]!.toLowerCase() === "sudo") sudo = true;
         effective++;
         while (words[effective]?.startsWith("-")) effective++;
         while (/^[A-Za-z_][A-Za-z0-9_]*=/.test(words[effective] ?? "")) effective++;
       }
-      const name = words[effective]?.replace(/\.(?:exe|cmd|bat|ps1)$/i, "").toLowerCase();
+      const name = words[effective] ? normalizeCommandName(words[effective]!) : undefined;
       const args = words.slice(effective + 1);
       const flags = args.filter(arg => arg.startsWith("-"));
       const short = flags.filter(arg => /^-[A-Za-z]+$/.test(arg)).map(arg => arg.slice(1)).join("");

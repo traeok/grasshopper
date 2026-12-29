@@ -1,27 +1,45 @@
+import { INSTALL_MANAGERS, formatShellArgv } from "../apply/installers.ts";
 import { renderAlias } from "../apply/shells.ts";
 import { loadConfig } from "../core/config.ts";
 import { GhopError } from "../core/errors.ts";
+import { describeEvidence } from "../profile/evidence.ts";
+import type { Profile } from "../profile/types.ts";
 import type { PseudonymMap } from "../privacy/pseudonyms.ts";
 import { depseudonymizeForShell, loadPseudonyms, renderText, stripTerminalControls } from "../recs/pseudonyms.ts";
 import type { StoredRecommendation } from "../recs/store.ts";
 import { mark } from "./art.ts";
-import { bold, categoryColors, dim, leaf, sprout, stem, warn, wheat } from "./style.ts";
+import { bold, categoryColors, dim, leaf, sprout, stem, teal, warn, wheat } from "./style.ts";
 
-export function renderRow(rec: StoredRecommendation): string {
+const statusTags: Record<StoredRecommendation["status"], string> = {
+  new: leaf("[new]"),
+  accepted: teal("[accepted]"),
+  implemented: sprout("[done]"),
+  discarded: dim("[discarded]"),
+};
+
+export function renderRow(rec: StoredRecommendation, options: { showStatus?: boolean } = {}): string {
   const map = loadPseudonyms(rec.analysisId);
   const title = renderText(rec.title, map).replace(/[\n\t]/g, " ");
-  return `  #${wheat(String(rec.id))}  ${categoryColors[rec.category](rec.category.padEnd(9))}  ${title}  ${dim(rec.impact)}`;
+  const status = options.showStatus ? `  ${statusTags[rec.status]}` : "";
+  return `  #${wheat(String(rec.id))}  ${categoryColors[rec.category](rec.category.padEnd(9))}  ${title}  ${dim(rec.impact)}${status}`;
 }
 
-export function renderCard(rec: StoredRecommendation, map: PseudonymMap): string {
+export function renderCard(rec: StoredRecommendation, map: PseudonymMap, context?: { profile?: Profile | null; salt?: string }): string {
+  const statusLine = rec.status === "discarded" && rec.discardReason ? `${rec.status} (${rec.discardReason})` : rec.status;
   const lines = [
     leaf(bold(`#${rec.id} ${renderText(rec.title, map)}`)),
-    `${categoryColors[rec.category](rec.category)} · ${rec.impact} impact/${rec.effort} effort · ${rec.status}`,
+    `${categoryColors[rec.category](rec.category)} · ${rec.impact} impact/${rec.effort} effort · ${statusLine}`,
     "",
     renderText(rec.summary, map),
     "",
     `Why: ${dim(renderText(rec.rationale, map))}`,
   ];
+  if (context?.profile && context.salt && rec.evidence.length > 0) {
+    const observed = describeEvidence(rec.evidence, context.profile, map, context.salt);
+    if (observed.length > 0) {
+      lines.push("", "Evidence:", ...observed.map(item => `  • ${renderText(item, map)}`));
+    }
+  }
   if (rec.steps.length > 0) {
     lines.push("", ...rec.steps.map((step, index) => `${index + 1}. ${renderText(step, map)}`));
   }
@@ -46,10 +64,8 @@ export function renderCard(rec: StoredRecommendation, map: PseudonymMap): string
         preview = action.lines.map(substitute);
         break;
       case "install": {
-        const argv = action.manager === "winget"
-          ? ["winget", "install", "--id", action.id, "--exact", "--source", "winget"]
-          : action.manager === "npm" ? ["npm", "install", "--global", action.id] : ["brew", "install", action.id];
-        preview = [argv.map((arg) => stripTerminalControls(/^[A-Za-z0-9_./~:@%+=,-]+$/.test(arg) ? arg : `'${arg.replaceAll("'", rec.shell === "powershell" ? "''" : "'\\''")}'`)).join(" "), ...action.initLines.map(substitute)];
+        const argv = INSTALL_MANAGERS[action.manager].installArgv(action.id);
+        preview = [formatShellArgv(argv, rec.shell, stripTerminalControls), ...action.initLines.map(substitute)];
         break;
       }
     }
@@ -62,6 +78,9 @@ export function renderCard(rec: StoredRecommendation, map: PseudonymMap): string
     if (tool.npmPackage) details.push(`npm ${tool.npmPackage}`);
     if (tool.wingetId) details.push(`winget ${tool.wingetId}`);
     if (tool.brewFormula) details.push(`brew ${tool.brewFormula}`);
+    if (tool.cargoCrate) details.push(`cargo ${tool.cargoCrate}`);
+    if (tool.pypiPackage) details.push(`pypi ${tool.pypiPackage}`);
+    if (tool.scoopApp) details.push(`scoop ${tool.scoopApp}`);
     const badge = tool.verification.status === "verified"
       ? leaf(`✓ verified open source${tool.verification.license ? ` (${stripTerminalControls(tool.verification.license)})` : ""}`)
       : warn("? unverified");
@@ -74,7 +93,7 @@ export function renderCard(rec: StoredRecommendation, map: PseudonymMap): string
 /** total is the full pending-new count, including rows omitted by the caller. */
 export function renderBanner(newRecs: StoredRecommendation[], total: number, lastError: string | null): string {
   const rows = newRecs.slice(0, loadConfig().daily.maxItems);
-  const lines = [`${mark()} ${leaf(bold("grasshopper"))} · ${total} new recommendation${total === 1 ? "" : "s"}`, ...rows.map(renderRow)];
+  const lines = [`${mark()} ${leaf(bold("grasshopper"))} · ${total} new recommendation${total === 1 ? "" : "s"}`, ...rows.map(rec => renderRow(rec))];
   const remaining = Math.max(0, total - rows.length);
   if (remaining > 0) lines.push(`   +${remaining} more`);
   const id = rows[0]?.id ?? "<id>";

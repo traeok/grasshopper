@@ -9,11 +9,11 @@ import { resolveSource } from "../history/source.ts";
 import { readHistory } from "../history/parse.ts";
 import { readShellDumps } from "../history/shell-dumps.ts";
 import { prepareEntries } from "../profile/entries.ts";
-import { OmpGateway } from "../llm/gateway.ts";
+import { createGateway, type LlmGateway } from "../llm/gateway.ts";
 import { ANALYZE_SYSTEM_PROMPT } from "../llm/prompts.ts";
 import { harvestSensitiveLiterals } from "../privacy/literals.ts";
 import { listRecs } from "../recs/store.ts";
-import { INIT_VERSION } from "../shell/init.ts";
+import { isInitCurrent } from "../shell/init.ts";
 import { rcPathFor } from "../shell/rc.ts";
 import { danger, leaf } from "../ui/style.ts";
 import { renderUnknownCommands } from "../ui/unknown-commands.ts";
@@ -22,13 +22,19 @@ export async function runDoctor(options: { ping?: boolean } = {}): Promise<void>
   const config = loadConfig();
   const report = (ok: boolean, message: string) => console.log(`${ok ? leaf("✓") : danger("✗")} ${message}`);
   report(Bun.semver.satisfies(Bun.version, ">=1.3.14"), `Bun ${Bun.version} (requires ≥1.3.14; update Bun if older)`);
-  const executable = config.llm.command[0]!;
-  let gateway: OmpGateway | null = null;
-  if (!Bun.which(executable)) report(false, "omp executable missing. Install @oh-my-pi/pi-coding-agent and run omp login.");
-  else {
-    gateway = new OmpGateway({ command: config.llm.command, model: config.llm.model, timeoutMs: config.llm.timeoutSec * 1000, literals: await harvestSensitiveLiterals(config) });
-    try { const ready = await gateway.handshake(); report(true, `omp ${ready.version} · auth-gateway stdio`); }
-    catch (error) { report(false, `${error instanceof GhopError ? error.message : "Gateway handshake failed"}. Run omp update and omp login.`); }
+  let gateway: LlmGateway | null = null;
+  if (config.llm.baseUrl) {
+    gateway = createGateway(config, await harvestSensitiveLiterals(config));
+    try { const ready = await gateway.handshake(); report(true, `LLM endpoint ${config.llm.baseUrl} · ${ready.version} · model ${config.llm.model}`); }
+    catch (error) { report(false, `${error instanceof GhopError ? error.message : "LLM endpoint check failed"}. Verify llm.baseUrl and server status.`); }
+  } else {
+    const executable = config.llm.command[0]!;
+    if (!Bun.which(executable)) report(false, "omp executable missing. Install @oh-my-pi/pi-coding-agent and run omp login, or set llm.baseUrl (e.g. Ollama).");
+    else {
+      gateway = createGateway(config, await harvestSensitiveLiterals(config));
+      try { const ready = await gateway.handshake(); report(true, `omp ${ready.version} · auth-gateway stdio`); }
+      catch (error) { report(false, `${error instanceof GhopError ? error.message : "Gateway handshake failed"}. Run omp update and omp login.`); }
+    }
   }
   if (options.ping && gateway) {
     try {
@@ -43,7 +49,7 @@ export async function runDoctor(options: { ping?: boolean } = {}): Promise<void>
     const { unknownCommands } = prepareEntries(entries, source.shell, readShellDumps(source.shell));
     console.log(renderUnknownCommands(unknownCommands));
     const init = initFile(source.shell);
-    const current = existsSync(init) && readFileSync(init, "utf8").replace(/^\uFEFF/, "").split("\n", 1)[0]?.startsWith(`# ghop-init v${INIT_VERSION} `);
+    const current = isInitCurrent(source.shell);
     report(!!current, `Init ${current ? "current" : "missing/outdated"}. ${current ? init : "Run ghop setup"}`);
     const rc = rcPathFor(source.shell);
     const integrated = existsSync(rc) && readFileSync(rc, "utf8").includes("# >>> grasshopper >>>");

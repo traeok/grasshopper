@@ -7,8 +7,8 @@ import { toShellPath } from "../core/paths.ts";
 import { setMeta } from "../core/state.ts";
 import { detectShell, resolveSource, type Shell } from "../history/source.ts";
 import { runAnalysis } from "../llm/analyze.ts";
-import { OmpGateway } from "../llm/gateway.ts";
-import { CONSENT_TEXT } from "../llm/prompts.ts";
+import { createGateway, describeLlmTarget } from "../llm/gateway.ts";
+import { consentText } from "../llm/prompts.ts";
 import { harvestSensitiveLiterals } from "../privacy/literals.ts";
 import { writeInitFile } from "../shell/init.ts";
 import { bashProfileNeedsSourcing, installBashProfileSourcing, installRcBlock, rcPathFor, renderRcBlock } from "../shell/rc.ts";
@@ -17,7 +17,7 @@ import { confirm, requireTTY, select } from "../ui/prompts.ts";
 import { renderRow } from "../ui/render.ts";
 import { printStats } from "./analyze.ts";
 
-type ConsentChoice = "send" | "daily" | "payload" | "none";
+type ConsentChoice = "send" | "daily" | "local" | "payload" | "none";
 interface SetupDeps {
   confirm: typeof confirm;
   selectShell: (initial: Shell) => Promise<Shell>;
@@ -37,13 +37,14 @@ export async function runSetup(options: { source?: string; histfile?: string; sh
     selectConsent: () => select<ConsentChoice>({ message: "What should Grasshopper send?", initialValue: "none", options: [
       { value: "send", label: "Send now" },
       { value: "daily", label: "Allow daily background analysis, but not now" },
+      { value: "local", label: "Run local-only analysis (offline, nothing sent)" },
       { value: "payload", label: "Show the exact payload first" },
       { value: "none", label: "Don't send anything" },
     ] }),
     analyze: runAnalysis,
     handshake: async () => {
       const config = loadConfig();
-      return new OmpGateway({ command: config.llm.command, model: config.llm.model, timeoutMs: config.llm.timeoutSec * 1000, literals: await harvestSensitiveLiterals(config) }).handshake();
+      return createGateway(config, await harvestSensitiveLiterals(config)).handshake();
     },
     outro,
     requireTTY,
@@ -65,7 +66,8 @@ export async function runSetup(options: { source?: string; histfile?: string; sh
   };
   try {
     const ready = await deps.handshake();
-    console.log(`omp ${ready.version} is ready.`);
+    const config = loadConfig();
+    console.log(config.llm.baseUrl ? `LLM endpoint ${config.llm.baseUrl} (${ready.version}) is ready.` : `omp ${ready.version} is ready.`);
   } catch (error) {
     if (!(error instanceof OmpError)) throw error;
     console.error(error.message);
@@ -85,12 +87,22 @@ export async function runSetup(options: { source?: string; histfile?: string; sh
     const preview = await deps.analyze({ source, dryRun: true, interactive: true });
     if (!("messages" in preview)) throw new GhopError("Analysis did not return a dry-run preview.");
     printStats(preview.stats);
-    console.log(CONSENT_TEXT);
+    const target = describeLlmTarget(loadConfig());
+    console.log(consentText(target.destination, target.isLocal));
     for (;;) {
       const choice = await deps.selectConsent();
       if (choice === "payload") {
         console.log(JSON.stringify(preview.messages, null, 2));
         continue;
+      }
+      if (choice === "local") {
+        rememberSelection();
+        const result = await deps.analyze({ source, local: true, interactive: true });
+        if ("added" in result) {
+          for (const rec of result.added) console.log(renderRow(rec));
+          console.log(result.added.length ? "ghop to review · ghop accept <id>" : PHRASES.empty);
+        }
+        break;
       }
       if (choice === "send" || choice === "daily") {
         setMeta("consent", { granted: true, at: isoNow() });

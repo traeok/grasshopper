@@ -1,20 +1,22 @@
 import type { Command } from "commander";
 import { spawn } from "node:child_process";
-import { existsSync, readFileSync, readdirSync, statSync, unlinkSync } from "node:fs";
+import { existsSync, readdirSync, statSync, unlinkSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { loadConfig } from "../core/config.ts";
 import { localDate } from "../core/dates.ts";
 import { writeTextAtomic } from "../core/fsx.ts";
 import { tryLock } from "../core/lock.ts";
 import { log } from "../core/log.ts";
-import { dailyStamp, initFile, lockFile } from "../core/paths.ts";
+import { dailyStamp, lockFile } from "../core/paths.ts";
 import { getMeta } from "../core/state.ts";
 import { listRecs } from "../recs/store.ts";
 import { renderBanner } from "../ui/render.ts";
-import { INIT_VERSION, writeInitFile } from "../shell/init.ts";
+import { isInitCurrent, writeInitFile } from "../shell/init.ts";
 
 export function spawnBackground(): void {
-  spawn(process.execPath, [Bun.main, "analyze", "--background"], { detached: true, stdio: "ignore", windowsHide: true, env: process.env }).unref();
+  const compiled = Bun.main.startsWith("/$bunfs/") || Bun.main.startsWith("B:/~BUN/");
+  const args = compiled ? ["analyze", "--background"] : [Bun.main, "analyze", "--background"];
+  spawn(process.execPath, args, { detached: true, stdio: "ignore", windowsHide: true, env: process.env }).unref();
 }
 export async function runDaily(deps: { spawnBackground?: () => void; now?: () => Date } = {}): Promise<void> {
   try {
@@ -31,8 +33,7 @@ export async function runDaily(deps: { spawnBackground?: () => void; now?: () =>
     writeTextAtomic(dailyStamp(), today + "\n");
     const shell = process.env.GHOP_SHELL;
     if (shell === "bash" || shell === "zsh" || shell === "powershell") {
-      const file = initFile(shell);
-      if (!existsSync(file) || !readFileSync(file, "utf8").replace(/^\uFEFF/, "").split("\n", 1)[0]?.startsWith(`# ghop-init v${INIT_VERSION} `)) writeInitFile(shell);
+      if (!isInitCurrent(shell)) writeInitFile(shell);
     }
     const config = loadConfig();
     const pending = listRecs({ status: "new" });
